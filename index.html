@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0f1115" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>GymLog Pro</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Kopfzeile mit Sync-Status & Pausentimer -->
+  <header class="app-header">
+    <div class="header-top">
+      <div>
+        <h1>GymLog</h1>
+        <div id="syncStatusBadge" class="sync-badge status-local" onclick="App.switchTab('settings')">
+          <span class="status-dot"></span>
+          <span id="syncStatusText">Lokal gespeichert</span>
+        </div>
+      </div>
+      <button id="timerToggleBtn" class="timer-pill" onclick="App.toggleTimerModal()" title="Pausentimer">
+        ⏱️ <span id="headerTimerText">Pause</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Hauptbereich -->
+  <main class="app-main">
+    <!-- ==================== TAB 1: TRAINING ==================== -->
+    <section id="tab-workout" class="tab-view active">
+      <!-- Übungsauswahl + Plus-Button -->
+      <div class="card">
+        <label class="field-label" for="exerciseSelect">Übung auswählen</label>
+        <div class="exercise-picker-row">
+          <select id="exerciseSelect" class="select-input"></select>
+          <button type="button" class="btn-icon-add" onclick="App.openAddExerciseModal()" title="Neue Übung hinzufügen" aria-label="Neue Übung hinzufügen">
+            +
+          </button>
+        </div>
+
+        <!-- Empfohlenes Gewicht Banner (Höchstgewicht aus letztem Training) -->
+        <div id="weightRecommendationBox" class="recommendation-box">
+          <div class="rec-header">
+            <span class="rec-tag">🎯 Empfohlenes Gewicht</span>
+            <span id="prBadge" class="pr-badge">PR: –</span>
+          </div>
+          <div class="rec-main">
+            <span id="recWeightValue" class="rec-weight">– kg</span>
+          </div>
+          <p id="recSubtext" class="rec-subtext">Noch kein Eintrag für diese Übung vorhanden.</p>
+        </div>
+
+        <!-- Gerätenotiz pro Übung -->
+        <div class="note-box">
+          <label class="field-label-sm" for="exerciseNoteInput">📝 Notiz zur Übung (Sitzhöhe, Griff, etc.)</label>
+          <input type="text" id="exerciseNoteInput" class="text-input-sm" placeholder="z. B. Sitz 4, mittlerer Griff..." />
+        </div>
+      </div>
+
+      <!-- Satz eingeben (nur Gewicht & Wiederholungen) -->
+      <div class="card">
+        <div class="card-title-row">
+          <h2>Satz eintragen</h2>
+          <span id="todayDateLabel" class="muted-text"></span>
+        </div>
+
+        <div class="input-grid">
+          <!-- Gewicht -->
+          <div class="stepper-group">
+            <label class="field-label" for="weightInput">Gewicht (kg)</label>
+            <input type="text" inputmode="decimal" id="weightInput" class="big-num-input" placeholder="0" />
+            <div class="quick-btns">
+              <button type="button" class="btn-step" onclick="App.adjustWeight(-2.5)">-2,5</button>
+              <button type="button" class="btn-step" onclick="App.adjustWeight(-1.25)">-1,25</button>
+              <button type="button" class="btn-step" onclick="App.adjustWeight(1.25)">+1,25</button>
+              <button type="button" class="btn-step" onclick="App.adjustWeight(2.5)">+2,5</button>
+            </div>
+          </div>
+
+          <!-- Wiederholungen -->
+          <div class="stepper-group">
+            <label class="field-label" for="repsInput">Wiederholungen</label>
+            <input type="number" inputmode="numeric" id="repsInput" class="big-num-input" placeholder="0" min="1" max="200" />
+            <div class="quick-btns">
+              <button type="button" class="btn-step" onclick="App.adjustReps(-2)">-2</button>
+              <button type="button" class="btn-step" onclick="App.adjustReps(-1)">-1</button>
+              <button type="button" class="btn-step" onclick="App.adjustReps(1)">+1</button>
+              <button type="button" class="btn-step" onclick="App.adjustReps(2)">+2</button>
+            </div>
+          </div>
+        </div>
+
+        <button type="button" class="btn-primary btn-log-set" onclick="App.logSet()">
+          ✓ Satz speichern
+        </button>
+      </div>
+
+      <!-- Heutige Sätze für diese Übung -->
+      <div class="card">
+        <div class="card-title-row">
+          <h2>Heute absolviert</h2>
+          <span id="todaySetCount" class="badge-count">0 Sätze</span>
+        </div>
+        <div id="todaySetsList" class="sets-list"></div>
+      </div>
+
+      <!-- Letzte Einheit zum Vergleich -->
+      <div class="card">
+        <div class="card-title-row">
+          <h2>Letztes Training</h2>
+          <span id="lastSessionDate" class="muted-text">–</span>
+        </div>
+        <div id="lastSessionSetsList" class="sets-list"></div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: VERLAUF & DIAGRAMME ==================== -->
+    <section id="tab-progress" class="tab-view">
+      <div class="card">
+        <label class="field-label" for="chartExerciseSelect">Kraftverlauf anzeigen für</label>
+        <select id="chartExerciseSelect" class="select-input"></select>
+
+        <div class="stats-row">
+          <div class="stat-box">
+            <span class="stat-label">Allzeit-Rekord</span>
+            <span id="statMaxWeight" class="stat-val">– kg</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Letztes Max</span>
+            <span id="statLastMax" class="stat-val">– kg</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Einheiten</span>
+            <span id="statSessions" class="stat-val">0</span>
+          </div>
+        </div>
+
+        <!-- SVG Diagramm -->
+        <div id="chartContainer" class="chart-wrapper"></div>
+      </div>
+
+      <div class="card">
+        <h2>Letzte Trainings-Einträge</h2>
+        <div id="historyFeed" class="history-feed"></div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: ÜBUNGEN & CLOUD-SPEICHER ==================== -->
+    <section id="tab-settings" class="tab-view">
+      <!-- Übungskatalog verwalten -->
+      <div class="card">
+        <div class="card-title-row">
+          <h2>Übungskatalog</h2>
+          <button type="button" class="btn-small-primary" onclick="App.openAddExerciseModal()">+ Neu</button>
+        </div>
+        <p class="muted-text mb-10">Hier kannst du eigene Übungen anlegen oder nicht benötigte Übungen löschen.</p>
+
+        <input type="text" id="exerciseSearchInput" class="text-input mb-10" placeholder="Übung suchen..." oninput="App.renderExerciseCatalog()" />
+
+        <div id="categoryFilterBar" class="filter-chips"></div>
+        <div id="catalogList" class="catalog-list"></div>
+
+        <div class="mt-12">
+          <button type="button" class="btn-secondary btn-sm" onclick="App.restoreDefaultExercises()">
+            Standard-Übungen wiederherstellen
+          </button>
+        </div>
+      </div>
+
+      <!-- Pausentimer Einstellungen -->
+      <div class="card">
+        <h2>Pausentimer nach jedem Satz</h2>
+        <div class="timer-presets">
+          <button type="button" class="preset-btn" data-sec="0" onclick="App.setDefaultRest(0)">Aus</button>
+          <button type="button" class="preset-btn" data-sec="60" onclick="App.setDefaultRest(60)">60s</button>
+          <button type="button" class="preset-btn" data-sec="90" onclick="App.setDefaultRest(90)">90s</button>
+          <button type="button" class="preset-btn" data-sec="120" onclick="App.setDefaultRest(120)">2:00</button>
+          <button type="button" class="preset-btn" data-sec="180" onclick="App.setDefaultRest(180)">3:00</button>
+        </div>
+      </div>
+
+      <!-- Kostenloser GitHub Cloud-Speicher -->
+      <div class="card">
+        <h2>☁️ GitHub Cloud-Speicher (kostenlos)</h2>
+        <p class="muted-text mb-10">
+          Deine Daten liegen sicher offline auf dem Handy und werden automatisch in dein privates GitHub-Repository synchronisiert.
+        </p>
+
+        <div class="form-group">
+          <label class="field-label-sm" for="ghOwner">GitHub Benutzername</label>
+          <input type="text" id="ghOwner" class="text-input" placeholder="z. B. maxmustermann" />
+        </div>
+
+        <div class="form-group">
+          <label class="field-label-sm" for="ghRepo">Privates Daten-Repository</label>
+          <input type="text" id="ghRepo" class="text-input" placeholder="z. B. gym-daten" />
+        </div>
+
+        <div class="form-group">
+          <label class="field-label-sm" for="ghToken">GitHub Personal Access Token</label>
+          <input type="password" id="ghToken" class="text-input" placeholder="github_pat_..." />
+        </div>
+
+        <button type="button" class="btn-primary mb-8" onclick="App.saveAndSyncGitHub()">
+          Speichern & jetzt mit GitHub synchronisieren
+        </button>
+
+        <button type="button" class="btn-secondary mb-8" onclick="App.restoreFromGitHub()">
+          ⬇️ Daten von GitHub auf dieses Handy laden
+        </button>
+
+        <div id="ghFeedbackBox" class="feedback-msg"></div>
+      </div>
+
+      <!-- Lokales Datei-Backup -->
+      <div class="card">
+        <h2>💾 Manuelles Datei-Backup</h2>
+        <div class="backup-row">
+          <button type="button" class="btn-secondary" onclick="App.exportJSON()">Backup exportieren</button>
+          <label class="btn-secondary file-upload-label">
+            Backup laden
+            <input type="file" accept=".json" onchange="App.importJSON(event)" hidden />
+          </label>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Untere Navigationsleiste (Daumen-Zone) -->
+  <nav class="bottom-nav">
+    <button type="button" class="nav-btn active" data-tab="workout" onclick="App.switchTab('workout')">
+      <span class="nav-icon">🏋️</span>
+      <span>Training</span>
+    </button>
+    <button type="button" class="nav-btn" data-tab="progress" onclick="App.switchTab('progress')">
+      <span class="nav-icon">📈</span>
+      <span>Verlauf</span>
+    </button>
+    <button type="button" class="nav-btn" data-tab="settings" onclick="App.switchTab('settings')">
+      <span class="nav-icon">⚙️</span>
+      <span>Übungen & Sync</span>
+    </button>
+  </nav>
+
+  <!-- Modal: Neue Übung hinzufügen -->
+  <div id="addExerciseModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="card-title-row">
+        <h2>Neue Übung hinzufügen</h2>
+        <button type="button" class="btn-close" onclick="App.closeAddExerciseModal()">✕</button>
+      </div>
+
+      <div class="form-group">
+        <label class="field-label-sm" for="newExerciseName">Name der Übung</label>
+        <input type="text" id="newExerciseName" class="text-input" placeholder="z. B. Schrägbank Multipresse" />
+      </div>
+
+      <div class="form-group">
+        <label class="field-label-sm" for="newExerciseCategory">Muskelgruppe</label>
+        <select id="newExerciseCategory" class="select-input">
+          <option value="Brust">Brust</option>
+          <option value="Rücken">Rücken</option>
+          <option value="Beine">Beine</option>
+          <option value="Schultern">Schultern</option>
+          <option value="Arme">Arme</option>
+          <option value="Bauch">Bauch</option>
+          <option value="Sonstiges">Sonstiges</option>
+        </select>
+      </div>
+
+      <button type="button" class="btn-primary" onclick="App.createNewExercise()">
+        + Übung anlegen & auswählen
+      </button>
+    </div>
+  </div>
+
+  <!-- Schwebender Pausentimer -->
+  <div id="activeTimerBar" class="timer-bar hidden">
+    <div class="timer-bar-info">
+      <span class="timer-bar-label">Satzpause</span>
+      <span id="timerCountdown" class="timer-bar-time">01:30</span>
+    </div>
+    <div class="timer-bar-actions">
+      <button type="button" class="btn-timer-ctrl" onclick="App.addRestSeconds(15)">+15s</button>
+      <button type="button" class="btn-timer-ctrl btn-timer-stop" onclick="App.stopTimer()">Fertig</button>
+    </div>
+  </div>
+
+  <!-- Skripte in logischer Reihenfolge laden -->
+  <script src="exercises.js"></script>
+  <script src="db.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
