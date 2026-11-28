@@ -1,6 +1,9 @@
 // ============================================================================
-// db.js - Datenspeicher (Offline-First + kostenloser privater GitHub-Sync)
+// db.js - Datenspeicher (Offline-First + PIN-geschuetzter GitHub-Sync)
 // ============================================================================
+
+// HIER DEINEN VERSCHLUESSELTEN CODE AUS DER APP EINFUEGEN (zwischen die Anfuehrungszeichen):
+const ENCRYPTED_GITHUB_CONFIG = "";
 
 const DB = (() => {
   const STORAGE_KEY = "gym_tracker_data_v1";
@@ -8,31 +11,27 @@ const DB = (() => {
   let syncTimeout = null;
   let onStatusChangeCallback = null;
 
-  // Standard-Datenstruktur beim ersten Start
   function createInitialState() {
     return {
       version: 1,
       updatedAt: new Date().toISOString(),
       exercises: typeof DEFAULT_EXERCISES !== "undefined" ? [...DEFAULT_EXERCISES] : [],
-      notes: {},   // { [exerciseId]: "Sitzhöhe 4, Griff breit..." }
-      logs: []     // [{ id, date: "YYYY-MM-DD", timestamp, exerciseId, weight, reps }]
+      notes: {},
+      logs: []
     };
   }
 
-  // Fordert bei Android Chrome dauerhaften Speicher an (Schutz vor Bereinigung)
   async function requestPersistentStorage() {
     if (navigator.storage && navigator.storage.persist) {
       try {
         await navigator.storage.persist();
       } catch (e) {
-        // Ignorieren falls nicht unterstützt
+        // Ignorieren falls nicht unterstuetzt
       }
     }
   }
 
-  // UTF-8 sichere Base64-Kodierung für Umlaute (ä, ö, ü, ß)
-  function utf8ToBase64(str) {
-    const bytes = new TextEncoder().encode(str);
+  function bytesToBase64(bytes) {
     let binString = "";
     for (let i = 0; i < bytes.length; i++) {
       binString += String.fromCharCode(bytes[i]);
@@ -40,16 +39,157 @@ const DB = (() => {
     return btoa(binString);
   }
 
-  function base64ToUtf8(base64) {
+  function base64ToBytes(base64) {
     const clean = base64.replace(/\s/g, "");
     const binString = atob(clean);
     const bytes = new Uint8Array(binString.length);
     for (let i = 0; i < binString.length; i++) {
       bytes[i] = binString.charCodeAt(i);
     }
-    return new TextDecoder().decode(bytes);
+    return bytes;
   }
 
+  function utf8ToBase64(str) {
+    return bytesToBase64(new TextEncoder().encode(str));
+  }
+
+  function base64ToUtf8(base64) {
+    return new TextDecoder().decode(base64ToBytes(base64));
+  }
+
+  // ==========================================================================
+  // AES-GCM Verschluesselung fuer GitHub-Zugangsdaten mit 4-stelliger PIN
+  // ==========================================================================
+  async function deriveKeyFromPin(pin, saltBytes) {
+    const enc = new TextEncoder();
+    const keyMaterial = await window.crypto.subtle.importKey(
+      "raw",
+      enc.encode(String(pin).trim()),
+      { name: "PBKDF2" },
+      false,
+      ["deriveKey"]
+    );
+    return window.crypto.subtle.deriveKey(
+      {
+        name: "PBKDF2",
+        salt: saltBytes,
+        iterations: 100000,
+        hash: "SHA-256"
+      },
+      keyMaterial,
+      { name: "AES-GCM", length: 256 },
+      false,
+      ["encrypt", "decrypt"]
+    );
+  }
+
+  async function encryptConfigWithPin(configObj, pin) {
+    if (!window.crypto || !window.crypto.subtle) {
+      throw new Error("Verschluesselung erfordert eine HTTPS-Verbindung (GitHub Pages).");
+    }
+    const cleanPin = String(pin || "").trim();
+    if (cleanPin.length < 4) {
+      throw new Error("Bitte eine mindestens 4-stellige PIN eingeben.");
+    }
+
+    const salt = window.crypto.getRandomValues(new Uint8Array(16));
+    const iv = window.crypto.getRandomValues(new Uint8Array(12));
+    const key = await deriveKeyFromPin(cleanPin, salt);
+
+    const payloadBytes = new TextEncoder().encode(JSON.stringify({
+      owner: (configObj.owner || "").trim(),
+      repo: (configObj.repo || "").trim(),
+      token: (configObj.token || "").trim(),
+      path: (configObj.path || "gym-data.json").trim() || "gym-data.json"
+    }));
+
+    const cipherBuffer = await window.crypto.subtle.encrypt(
+      { name: "AES-GCM", iv: iv },
+      key,
+      payloadBytes
+    );
+
+    const envelope = {
+      v: 1,
+      s: bytesToBase64(salt),
+      iv: bytesToBase64(iv),
+      ct: bytesToBase64(new Uint8Array(cipherBuffer))
+    };
+
+    return utf8ToBase64(JSON.stringify(envelope));
+  }
+
+  async function decryptConfigWithPin(encodedEnvelope, pin) {
+    if (!window.crypto || !window.crypto.subtle) {
+      throw new Error("Entschluesselung erfordert eine HTTPS-Verbindung.");
+    }
+    const cleanPin = String(pin || "").trim();
+    if (!cleanPin) {
+      throw new Error("Bitte PIN eingeben.");
+    }
+
+    try {
+      const envelope = JSON.parse(base64ToUtf8(encodedEnvelope));
+      const salt = base64ToBytes(envelope.s);
+      const iv = base64ToBytes(envelope.iv);
+      const cipherBytes = base64ToBytes(envelope.ct);
+
+      const key = await deriveKeyFromPin(cleanPin, salt);
+      const plainBuffer = await window.crypto.subtle.decrypt(
+        { name: "AES-GCM", iv: iv },
+        key,
+        cipherBytes
+      );
+
+      const decrypted = JSON.parse(new TextDecoder().decode(plainBuffer));
+      if (!decrypted.owner || !decrypted.repo || !decrypted.token) {
+        throw new Error("Unvollstaendige Konfigurationsdaten.");
+      }
+      return decrypted;
+    } catch (err) {
+      throw new Error("Falsche PIN – bitte erneut versuchen.");
+    }
+  }
+
+  function hasEmbeddedConfig() {
+    return typeof ENCRYPTED_GITHUB_CONFIG === "string" && ENCRYPTED_GITHUB_CONFIG.trim().length > 20;
+  }
+
+  function needsPinUnlock() {
+    return hasEmbeddedConfig() && !isGitHubConfigured();
+  }
+
+  async function unlockWithPin(pin) {
+    if (!hasEmbeddedConfig()) {
+      return { ok: false, message: "In db.js ist noch kein verschluesselter Code hinterlegt." };
+    }
+    try {
+      const cfg = await decryptConfigWithPin(ENCRYPTED_GITHUB_CONFIG.trim(), pin);
+      saveGitHubConfig(cfg);
+      notifyStatus("synced", "PIN akzeptiert – lade Daten...");
+      const pullRes = await pullFromGitHub();
+      if (pullRes.ok) {
+        return { ok: true, message: pullRes.message };
+      }
+      // Falls Datei auf GitHub noch nicht existiert, lokalen Stand hochladen
+      if (pullRes.notFound) {
+        const pushRes = await pushToGitHub();
+        return pushRes;
+      }
+      return { ok: true, message: "Entsperrt. " + pullRes.message };
+    } catch (err) {
+      return { ok: false, message: err.message };
+    }
+  }
+
+  function lockGitHubSession() {
+    localStorage.removeItem(GH_CONFIG_KEY);
+    notifyStatus("local", "Gesperrt – PIN erforderlich");
+  }
+
+  // ==========================================================================
+  // Lokaler Speicher & GitHub REST API
+  // ==========================================================================
   function loadData() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -81,7 +221,6 @@ const DB = (() => {
     }
   }
 
-  // GitHub Konfiguration laden/speichern
   function getGitHubConfig() {
     try {
       const raw = localStorage.getItem(GH_CONFIG_KEY);
@@ -115,26 +254,24 @@ const DB = (() => {
     }
   }
 
-  // Verzögerter automatischer Upload (damit mehrere Sätze hintereinander gebündelt werden)
   function scheduleGitHubPush() {
     if (!isGitHubConfigured()) {
-      notifyStatus("local", "Nur lokal gespeichert (GitHub-Sync nicht eingerichtet)");
+      notifyStatus("local", hasEmbeddedConfig() ? "Gesperrt (PIN eingeben)" : "Lokal gespeichert");
       return;
     }
 
     if (!navigator.onLine) {
-      notifyStatus("offline", "Offline gespeichert – wird synchronisiert, sobald Netz da ist");
+      notifyStatus("offline", "Offline gespeichert");
       return;
     }
 
-    notifyStatus("syncing", "Synchronisiere mit GitHub...");
+    notifyStatus("syncing", "Synchronisiere...");
     clearTimeout(syncTimeout);
     syncTimeout = setTimeout(() => {
       pushToGitHub();
     }, 1500);
   }
 
-  // Daten in das private GitHub-Repository hochladen
   async function pushToGitHub(retryCount = 0) {
     const cfg = getGitHubConfig();
     if (!cfg.owner || !cfg.repo || !cfg.token) {
@@ -142,7 +279,7 @@ const DB = (() => {
     }
 
     if (!navigator.onLine) {
-      notifyStatus("offline", "Offline gespeichert – wartet auf Internet");
+      notifyStatus("offline", "Offline gespeichert");
       return { ok: false, message: "Keine Internetverbindung." };
     }
 
@@ -155,7 +292,6 @@ const DB = (() => {
     };
 
     try {
-      // 1. Prüfen ob Datei bereits existiert, um die aktuelle SHA zu holen
       let sha = null;
       const getRes = await fetch(apiUrl, { method: "GET", headers, cache: "no-store" });
       if (getRes.ok) {
@@ -166,7 +302,6 @@ const DB = (() => {
         throw new Error(errData.message || `GitHub Fehler (${getRes.status})`);
       }
 
-      // 2. Datei schreiben/aktualisieren
       const localData = loadData();
       const jsonPretty = JSON.stringify(localData, null, 2);
       const body = {
@@ -182,7 +317,6 @@ const DB = (() => {
       });
 
       if (putRes.status === 409 && retryCount < 1) {
-        // Konflikt bei gleichzeitigem Zugriff -> einmal erneut versuchen
         return pushToGitHub(retryCount + 1);
       }
 
@@ -192,8 +326,8 @@ const DB = (() => {
       }
 
       const timeStr = new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
-      notifyStatus("synced", `GitHub-Backup aktuell (${timeStr} Uhr)`);
-      return { ok: true, message: `Erfolgreich auf GitHub gespeichert (${timeStr} Uhr).` };
+      notifyStatus("synced", `Sync aktuell (${timeStr})`);
+      return { ok: true, message: `Erfolgreich gespeichert (${timeStr} Uhr).` };
     } catch (err) {
       console.error("GitHub Push Fehler:", err);
       notifyStatus("error", `Sync-Fehler: ${err.message}`);
@@ -201,14 +335,13 @@ const DB = (() => {
     }
   }
 
-  // Daten aus dem privaten GitHub-Repository laden (z. B. neues Handy / Cache gelöscht)
   async function pullFromGitHub() {
     const cfg = getGitHubConfig();
     if (!cfg.owner || !cfg.repo || !cfg.token) {
-      return { ok: false, message: "Bitte zuerst GitHub-Daten eintragen." };
+      return { ok: false, message: "Bitte zuerst Zugangsdaten entsperren oder eintragen." };
     }
 
-    notifyStatus("syncing", "Lade Daten von GitHub...");
+    notifyStatus("syncing", "Lade von GitHub...");
     const apiUrl = `https://api.github.com/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}/contents/${encodeURIComponent(cfg.path)}`;
     const headers = {
       "Authorization": `Bearer ${cfg.token}`,
@@ -218,8 +351,8 @@ const DB = (() => {
     try {
       const res = await fetch(apiUrl, { method: "GET", headers, cache: "no-store" });
       if (res.status === 404) {
-        notifyStatus("local", "Noch keine Datei auf GitHub gefunden");
-        return { ok: false, message: "Auf GitHub liegt noch keine Datei. Klicke zuerst auf 'Jetzt auf GitHub sichern'." };
+        notifyStatus("local", "Noch keine Cloud-Datei vorhanden");
+        return { ok: false, notFound: true, message: "Auf GitHub liegt noch keine Datei." };
       }
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
@@ -231,13 +364,13 @@ const DB = (() => {
       const remoteData = JSON.parse(decodedText);
 
       if (!Array.isArray(remoteData.exercises) || !Array.isArray(remoteData.logs)) {
-        throw new Error("Die Datei auf GitHub hat ein ungültiges Format.");
+        throw new Error("Die Datei auf GitHub hat ein ungueltiges Format.");
       }
 
       saveData(remoteData, false);
       const timeStr = new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
-      notifyStatus("synced", `Von GitHub geladen (${timeStr} Uhr)`);
-      return { ok: true, message: `Erfolgreich geladen! (${remoteData.logs.length} Sätze, ${remoteData.exercises.length} Übungen)` };
+      notifyStatus("synced", `Sync aktuell (${timeStr})`);
+      return { ok: true, message: `Geladen: ${remoteData.logs.length} Saetze, ${remoteData.exercises.length} Uebungen.` };
     } catch (err) {
       console.error("GitHub Pull Fehler:", err);
       notifyStatus("error", `Lade-Fehler: ${err.message}`);
@@ -245,7 +378,6 @@ const DB = (() => {
     }
   }
 
-  // Bei Rückkehr ins Internet automatisch synchronisieren
   window.addEventListener("online", () => {
     if (isGitHubConfigured()) {
       pushToGitHub();
@@ -254,7 +386,7 @@ const DB = (() => {
 
   window.addEventListener("offline", () => {
     if (isGitHubConfigured()) {
-      notifyStatus("offline", "Offline-Modus – Daten werden lokal gesichert");
+      notifyStatus("offline", "Offline-Modus");
     }
   });
 
@@ -265,6 +397,11 @@ const DB = (() => {
     getGitHubConfig,
     saveGitHubConfig,
     isGitHubConfigured,
+    hasEmbeddedConfig,
+    needsPinUnlock,
+    encryptConfigWithPin,
+    unlockWithPin,
+    lockGitHubSession,
     setStatusListener,
     pushToGitHub,
     pullFromGitHub,

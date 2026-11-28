@@ -1,8 +1,8 @@
 // ============================================================================
-// sw.js - Service Worker für Offline-Nutzung im Gym & schnelle GitHub-Updates
+// sw.js - Service Worker fuer Offline-Nutzung im Gym & schnelle GitHub-Updates
 // ============================================================================
 
-const CACHE_NAME = "gymlog-cache-v1";
+const CACHE_NAME = "gymlog-cache-v2";
 const APP_ASSETS = [
   "./",
   "./index.html",
@@ -31,9 +31,6 @@ self.addEventListener("activate", (event) => {
   self.clients.claim();
 });
 
-// Network-First Strategie:
-// 1. Wenn Netz da ist -> neueste Datei von GitHub laden & Cache aktualisieren
-// 2. Wenn im Gym kein Empfang ist -> sofort aus dem lokalen Cache laden
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   if (event.request.url.includes("api.github.com")) return;

@@ -1,7 +1,7 @@
 {
   "name": "GymLog Pro - Trainingsbuch",
   "short_name": "GymLog",
-  "description": "Persönliches Krafttraining-Logbuch mit automatischer Gewichtsempfehlung und GitHub-Cloud-Backup",
+  "description": "Persoenliches Krafttraining-Logbuch mit automatischer Gewichtsempfehlung und GitHub-Cloud-Backup",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#0f1115",

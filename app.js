@@ -1,5 +1,5 @@
 // ============================================================================
-// app.js - Trainingslogik, Gewichts-Empfehlung, Diagramme & Übungsverwaltung
+// app.js - Trainingslogik, Gewichts-Empfehlung, Quantifizierte Diagramme & PIN
 // ============================================================================
 
 const App = (() => {
@@ -7,10 +7,16 @@ const App = (() => {
   let state = DB.loadData();
   let selectedExerciseId = "";
   let selectedCategoryFilter = "Alle";
+  let selectedChartMetric = "volume"; // "volume" | "est1rm" | "maxweight"
+  let editingLogId = null;
   let timerInterval = null;
   let remainingSeconds = 0;
 
-  // Hilfsfunktionen für Datum & Zahlenformatierung
+  // Inline SVG Icons (keine Emojis)
+  const SVG_EDIT = `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>`;
+  const SVG_TRASH = `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>`;
+  const SVG_APPLY = `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 14 4 9 9 4"></polyline><path d="M20 20v-7a4 4 0 0 0-4-4H4"></path></svg>`;
+
   function getTodayISO() {
     const now = new Date();
     const y = now.getFullYear();
@@ -30,6 +36,11 @@ const App = (() => {
     return Number(num).toLocaleString("de-DE", { maximumFractionDigits: 2 });
   }
 
+  function formatInt(num) {
+    if (num === null || num === undefined || isNaN(num)) return "0";
+    return Math.round(Number(num)).toLocaleString("de-DE");
+  }
+
   function parseWeightInput(val) {
     if (typeof val === "number") return val;
     const cleaned = String(val).replace(",", ".").trim();
@@ -37,31 +48,42 @@ const App = (() => {
     return isNaN(parsed) ? 0 : Math.max(0, parsed);
   }
 
+  function calcEstimated1RM(weight, reps) {
+    const w = Number(weight) || 0;
+    const r = Number(reps) || 0;
+    if (r <= 1) return w;
+    return Math.round(w * (1 + r / 30) * 10) / 10;
+  }
+
+  // ==========================================================================
   // Initialisierung
+  // ==========================================================================
   function init() {
     DB.requestPersistentStorage();
 
-    // Service Worker registrieren (für Offline-Nutzung & Android App-Installation)
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("./sw.js").catch(() => {});
     }
 
-    // Sync-Status im Header aktualisieren
     DB.setStatusListener((status, msg) => {
       const badge = document.getElementById("syncStatusBadge");
       const text = document.getElementById("syncStatusText");
       badge.className = `sync-badge status-${status}`;
       text.textContent = msg;
+      updatePinLockUI();
     });
+
+    updatePinLockUI();
 
     if (DB.isGitHubConfigured()) {
       document.getElementById("syncStatusText").textContent = "GitHub-Sync aktiv";
       document.getElementById("syncStatusBadge").className = "sync-badge status-synced";
+    } else if (DB.hasEmbeddedConfig()) {
+      document.getElementById("syncStatusText").textContent = "Gesperrt (PIN eingeben)";
     }
 
     document.getElementById("todayDateLabel").textContent = formatDateDE(getTodayISO());
 
-    // Event-Listener für Übungswechsel & Notizspeicherung
     document.getElementById("exerciseSelect").addEventListener("change", (e) => {
       selectedExerciseId = e.target.value;
       renderWorkoutExerciseView();
@@ -77,7 +99,11 @@ const App = (() => {
       renderProgressTab();
     });
 
-    // GitHub-Formular vorausfüllen
+    document.getElementById("pinUnlockInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") submitPinUnlock();
+    });
+
+    // GitHub-Formular vorausfuellen falls Daten im lokalen Speicher liegen
     const ghCfg = DB.getGitHubConfig();
     document.getElementById("ghOwner").value = ghCfg.owner || "";
     document.getElementById("ghRepo").value = ghCfg.repo || "";
@@ -86,9 +112,45 @@ const App = (() => {
     updateRestPresetUI();
     populateExerciseDropdowns();
     renderWorkoutExerciseView();
+
+    // Wenn verschluesselter Code in db.js hinterlegt ist, aber dieses Geraet noch nicht entsperrt wurde:
+    if (DB.needsPinUnlock()) {
+      openPinModal();
+    }
   }
 
+  function updatePinLockUI() {
+    const banner = document.getElementById("pinLockedBanner");
+    const embeddedPill = document.getElementById("embeddedStatusPill");
+
+    if (DB.needsPinUnlock()) {
+      banner.classList.remove("hidden");
+    } else {
+      banner.classList.add("hidden");
+    }
+
+    if (embeddedPill) {
+      if (DB.hasEmbeddedConfig()) {
+        embeddedPill.textContent = "Im Code verankert";
+        embeddedPill.className = "badge-accent";
+      } else {
+        embeddedPill.textContent = "Nicht im Code";
+        embeddedPill.className = "badge-count";
+      }
+    }
+  }
+
+  function handleStatusBadgeClick() {
+    if (DB.needsPinUnlock()) {
+      openPinModal();
+    } else {
+      switchTab("settings");
+    }
+  }
+
+  // ==========================================================================
   // Tab-Navigation
+  // ==========================================================================
   function switchTab(tabName) {
     document.querySelectorAll(".tab-view").forEach(el => el.classList.remove("active"));
     document.querySelectorAll(".nav-btn").forEach(btn => {
@@ -101,13 +163,30 @@ const App = (() => {
       renderProgressTab();
     } else if (tabName === "settings") {
       renderExerciseCatalog();
+      updatePinLockUI();
     } else if (tabName === "workout") {
       populateExerciseDropdowns();
       renderWorkoutExerciseView();
     }
   }
 
-  // Dropdowns gruppiert nach Muskelgruppe füllen
+  // ==========================================================================
+  // Dropdowns mit "Zuletzt verwendet" & Muskelgruppen
+  // ==========================================================================
+  function getRecentExerciseIds(limit = 5) {
+    const seen = new Set();
+    const recent = [];
+    const sortedLogs = [...state.logs].sort((a, b) => b.timestamp - a.timestamp);
+    for (const log of sortedLogs) {
+      if (!seen.has(log.exerciseId) && state.exercises.some(e => e.id === log.exerciseId)) {
+        seen.add(log.exerciseId);
+        recent.push(log.exerciseId);
+        if (recent.length >= limit) break;
+      }
+    }
+    return recent;
+  }
+
   function populateExerciseDropdowns() {
     const workoutSelect = document.getElementById("exerciseSelect");
     const chartSelect = document.getElementById("chartExerciseSelect");
@@ -122,11 +201,30 @@ const App = (() => {
       grouped[cat].push(ex);
     });
 
-    const buildOptionsHTML = () => {
-      if (state.exercises.length === 0) {
-        return `<option value="">Keine Übungen vorhanden – bitte + drücken</option>`;
+    const recentIds = getRecentExerciseIds(5);
+    const recentExercises = recentIds
+      .map(id => state.exercises.find(e => e.id === id))
+      .filter(Boolean);
+
+    const buildCategorizedHTML = (includeAllOption) => {
+      let html = "";
+      if (includeAllOption) {
+        html += `<option value="__ALL__">Alle Übungen (Gesamt-Workout)</option>`;
       }
-      return categories
+
+      if (state.exercises.length === 0) {
+        html += `<option value="">Keine Übungen vorhanden – bitte + drücken</option>`;
+        return html;
+      }
+
+      if (recentExercises.length > 0) {
+        const recentOpts = recentExercises
+          .map(ex => `<option value="${ex.id}">${escapeHTML(ex.name)}</option>`)
+          .join("");
+        html += `<optgroup label="Zuletzt verwendet">${recentOpts}</optgroup>`;
+      }
+
+      html += categories
         .filter(cat => grouped[cat].length > 0)
         .map(cat => {
           const opts = grouped[cat]
@@ -135,14 +233,17 @@ const App = (() => {
           return `<optgroup label="${cat}">${opts}</optgroup>`;
         })
         .join("");
+
+      return html;
     };
 
-    const html = buildOptionsHTML();
-    workoutSelect.innerHTML = html;
-    chartSelect.innerHTML = html;
+    workoutSelect.innerHTML = buildCategorizedHTML(false);
+    chartSelect.innerHTML = buildCategorizedHTML(true);
 
-    // Auswahl beibehalten falls Übung noch existiert
     if (state.exercises.some(e => e.id === selectedExerciseId)) {
+      workoutSelect.value = selectedExerciseId;
+    } else if (recentExercises.length > 0) {
+      selectedExerciseId = recentExercises[0].id;
       workoutSelect.value = selectedExerciseId;
     } else if (state.exercises.length > 0) {
       selectedExerciseId = state.exercises[0].id;
@@ -151,15 +252,23 @@ const App = (() => {
       selectedExerciseId = "";
     }
 
-    if (state.exercises.some(e => e.id === prevChartId)) {
+    if (prevChartId === "__ALL__" || state.exercises.some(e => e.id === prevChartId)) {
       chartSelect.value = prevChartId;
-    } else if (selectedExerciseId) {
-      chartSelect.value = selectedExerciseId;
+    } else {
+      chartSelect.value = "__ALL__";
     }
   }
 
+  function selectExerciseFromSummary(exId) {
+    if (!state.exercises.some(e => e.id === exId)) return;
+    selectedExerciseId = exId;
+    document.getElementById("exerciseSelect").value = exId;
+    renderWorkoutExerciseView();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
   // ==========================================================================
-  // KERNLOGIK: Höchstgewicht aus dem letzten Training ermitteln
+  // KERNLOGIK: Hoechstgewicht aus dem letzten Training & Tagesansicht
   // ==========================================================================
   function getLastSessionStats(exerciseId) {
     const today = getTodayISO();
@@ -171,7 +280,6 @@ const App = (() => {
 
     const allTimeMax = Math.max(...allLogs.map(l => Number(l.weight)));
 
-    // Vorherige Trainingstage (vor heute) finden; falls nur heute existiert, heute nehmen
     const pastDates = [...new Set(allLogs.filter(l => l.date < today).map(l => l.date))].sort();
     const targetDate = pastDates.length > 0
       ? pastDates[pastDates.length - 1]
@@ -188,7 +296,6 @@ const App = (() => {
     return { lastDate: targetDate, lastSets, maxLastWeight, allTimeMax };
   }
 
-  // Trainingsansicht für die gewählte Übung rendern
   function renderWorkoutExerciseView() {
     const recWeightEl = document.getElementById("recWeightValue");
     const recSubEl = document.getElementById("recSubtext");
@@ -202,10 +309,10 @@ const App = (() => {
       recSubEl.textContent = "Bitte oben rechts auf + tippen, um eine Übung anzulegen.";
       prBadgeEl.textContent = "PR: –";
       noteInput.value = "";
+      renderTodayWorkoutSummary();
       return;
     }
 
-    // Gespeicherte Notiz laden
     noteInput.value = state.notes[selectedExerciseId] || "";
 
     const stats = getLastSessionStats(selectedExerciseId);
@@ -223,15 +330,12 @@ const App = (() => {
         .join(", ");
       recSubEl.textContent = `Höchstgewicht vom ${formatDateDE(stats.lastDate)} (${setsSummary})`;
 
-      // Eingabefeld automatisch mit dem Höchstgewicht vorbelegen
-      // (Falls heute schon ein Satz gemacht wurde, aktuelles Arbeitsgewicht behalten)
       if (todaySets.length > 0) {
         const lastToday = todaySets[todaySets.length - 1];
         weightInput.value = formatWeight(lastToday.weight);
         if (!repsInput.value) repsInput.value = lastToday.reps;
       } else {
         weightInput.value = formatWeight(stats.maxLastWeight);
-        // Wiederholungen vom schwersten Satz des letzten Trainings vorschlagen
         const heaviestSet = stats.lastSets.find(s => Number(s.weight) === stats.maxLastWeight);
         repsInput.value = heaviestSet ? heaviestSet.reps : 8;
       }
@@ -243,7 +347,7 @@ const App = (() => {
       repsInput.value = "10";
     }
 
-    // Heutige Sätze rendern
+    // Heutige Saetze fuer diese Uebung rendern (mit Bearbeiten & Loeschen)
     document.getElementById("todaySetCount").textContent = `${todaySets.length} ${todaySets.length === 1 ? "Satz" : "Sätze"}`;
     const todayListEl = document.getElementById("todaySetsList");
     if (todaySets.length === 0) {
@@ -255,14 +359,21 @@ const App = (() => {
           <div class="set-row-left">
             <span class="set-num">${idx + 1}</span>
             <span class="set-val">${formatWeight(s.weight)} kg × ${s.reps} Wdh.</span>
-            ${Number(s.weight) === todayMax ? `<span class="set-is-max">Top</span>` : ""}
+            ${Number(s.weight) === todayMax ? `<span class="set-is-max">TOP</span>` : ""}
           </div>
-          <button type="button" class="btn-del-set" onclick="App.deleteLogEntry('${s.id}')" title="Satz löschen">✕</button>
+          <div class="set-actions">
+            <button type="button" class="btn-icon-ghost" onclick="App.openEditSetModal('${s.id}')" title="Satz bearbeiten" aria-label="Satz bearbeiten">
+              ${SVG_EDIT}
+            </button>
+            <button type="button" class="btn-icon-ghost btn-icon-danger" onclick="App.deleteLogEntry('${s.id}')" title="Satz löschen" aria-label="Satz löschen">
+              ${SVG_TRASH}
+            </button>
+          </div>
         </div>
       `).join("");
     }
 
-    // Letztes Training rendern
+    // Letztes Training rendern (antippbar zum Uebernehmen in die Eingabemaske)
     const lastDateLabel = document.getElementById("lastSessionDate");
     const lastListEl = document.getElementById("lastSessionSetsList");
     const pastDates = [...new Set(state.logs.filter(l => l.exerciseId === selectedExerciseId && l.date < today).map(l => l.date))].sort();
@@ -279,18 +390,84 @@ const App = (() => {
 
       lastDateLabel.textContent = formatDateDE(prevDate);
       lastListEl.innerHTML = prevSets.map((s, idx) => `
-        <div class="set-row">
+        <div class="set-row set-row-tappable" onclick="App.applyLastSet(${Number(s.weight)}, ${Number(s.reps)})">
           <div class="set-row-left">
             <span class="set-num">${idx + 1}</span>
             <span class="set-val">${formatWeight(s.weight)} kg × ${s.reps} Wdh.</span>
-            ${Number(s.weight) === prevMax ? `<span class="set-is-max">Max</span>` : ""}
+            ${Number(s.weight) === prevMax ? `<span class="set-is-max">MAX</span>` : ""}
           </div>
+          <span class="apply-hint">${SVG_APPLY} Übernehmen</span>
         </div>
       `).join("");
     }
+
+    renderTodayWorkoutSummary();
   }
 
-  // Schnell-Buttons für Gewicht & Wiederholungen
+  // Satz aus "Letztes Training" direkt ins Eingabefeld uebernehmen
+  function applyLastSet(weight, reps) {
+    document.getElementById("weightInput").value = formatWeight(weight);
+    document.getElementById("repsInput").value = reps;
+
+    const card = document.getElementById("setInputCard");
+    card.classList.add("flash-highlight");
+    card.scrollIntoView({ behavior: "smooth", block: "center" });
+    setTimeout(() => card.classList.remove("flash-highlight"), 700);
+  }
+
+  // Tagesuebersicht aller heutigen Uebungen
+  function renderTodayWorkoutSummary() {
+    const today = getTodayISO();
+    const todayLogs = state.logs.filter(l => l.date === today);
+    const listEl = document.getElementById("todayWorkoutSummaryList");
+    const totalVolBadge = document.getElementById("todayTotalVolumeBadge");
+
+    if (todayLogs.length === 0) {
+      totalVolBadge.textContent = "0 kg";
+      listEl.innerHTML = `<p class="muted-text">Heute noch keine Übungen absolviert.</p>`;
+      return;
+    }
+
+    let totalVolume = 0;
+    const byExercise = new Map();
+
+    todayLogs
+      .sort((a, b) => a.timestamp - b.timestamp)
+      .forEach(log => {
+        const vol = Number(log.weight) * Number(log.reps);
+        totalVolume += vol;
+
+        if (!byExercise.has(log.exerciseId)) {
+          const ex = state.exercises.find(e => e.id === log.exerciseId);
+          byExercise.set(log.exerciseId, {
+            exerciseId: log.exerciseId,
+            name: ex ? ex.name : "Gelöschte Übung",
+            sets: [],
+            volume: 0
+          });
+        }
+        const entry = byExercise.get(log.exerciseId);
+        entry.sets.push(log);
+        entry.volume += vol;
+      });
+
+    totalVolBadge.textContent = `${formatInt(totalVolume)} kg gesamt`;
+
+    listEl.innerHTML = Array.from(byExercise.values()).map(item => {
+      const setsText = item.sets.map(s => `${formatWeight(s.weight)}×${s.reps}`).join(", ");
+      return `
+        <div class="summary-row" onclick="App.selectExerciseFromSummary('${item.exerciseId}')">
+          <div>
+            <div class="summary-ex-name">${escapeHTML(item.name)}</div>
+            <div class="summary-ex-meta">${item.sets.length} ${item.sets.length === 1 ? "Satz" : "Sätze"}: ${setsText}</div>
+          </div>
+          <div class="summary-ex-vol">${formatInt(item.volume)} kg</div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  // Schnell-Buttons & Satz speichern / bearbeiten / loeschen
   function adjustWeight(delta) {
     const input = document.getElementById("weightInput");
     const current = parseWeightInput(input.value);
@@ -305,7 +482,6 @@ const App = (() => {
     input.value = next;
   }
 
-  // Satz speichern
   function logSet() {
     if (!selectedExerciseId) {
       alert("Bitte wähle zuerst eine Übung aus.");
@@ -331,13 +507,63 @@ const App = (() => {
 
     state.logs.push(entry);
     DB.saveData(state, true);
+    populateExerciseDropdowns();
     renderWorkoutExerciseView();
 
-    // Pausentimer automatisch starten falls aktiviert
     const restSec = getDefaultRestSeconds();
     if (restSec > 0) {
       startTimer(restSec);
     }
+  }
+
+  function openEditSetModal(logId) {
+    const log = state.logs.find(l => l.id === logId);
+    if (!log) return;
+    editingLogId = logId;
+    document.getElementById("editWeightInput").value = formatWeight(log.weight);
+    document.getElementById("editRepsInput").value = log.reps;
+    document.getElementById("editSetModal").classList.remove("hidden");
+  }
+
+  function closeEditSetModal() {
+    editingLogId = null;
+    document.getElementById("editSetModal").classList.add("hidden");
+  }
+
+  function adjustEditWeight(delta) {
+    const input = document.getElementById("editWeightInput");
+    const current = parseWeightInput(input.value);
+    const next = Math.max(0, Math.round((current + delta) * 100) / 100);
+    input.value = formatWeight(next);
+  }
+
+  function adjustEditReps(delta) {
+    const input = document.getElementById("editRepsInput");
+    const current = parseInt(input.value, 10) || 0;
+    const next = Math.max(1, current + delta);
+    input.value = next;
+  }
+
+  function saveEditedSet() {
+    if (!editingLogId) return;
+    const log = state.logs.find(l => l.id === editingLogId);
+    if (!log) return;
+
+    const weight = parseWeightInput(document.getElementById("editWeightInput").value);
+    const reps = parseInt(document.getElementById("editRepsInput").value, 10);
+
+    if (isNaN(reps) || reps <= 0) {
+      alert("Bitte gültige Wiederholungen eingeben.");
+      return;
+    }
+
+    log.weight = weight;
+    log.reps = reps;
+    DB.saveData(state, true);
+
+    closeEditSetModal();
+    renderWorkoutExerciseView();
+    renderProgressTab();
   }
 
   function deleteLogEntry(logId) {
@@ -349,7 +575,7 @@ const App = (() => {
   }
 
   // ==========================================================================
-  // ÜBUNGSKATALOG: Hinzufügen (+) & Löschen
+  // UEBUNGSKATALOG: Hinzufuegen (+) & Loeschen
   // ==========================================================================
   function openAddExerciseModal() {
     document.getElementById("newExerciseName").value = "";
@@ -455,54 +681,83 @@ const App = (() => {
   }
 
   // ==========================================================================
-  // VERLAUF & SVG-DIAGRAMM (100% Offline ohne externe Bibliotheken)
+  // VERLAUF & QUANTIFIZIERTES SVG-DIAGRAMM
   // ==========================================================================
+  function setChartMetric(metric) {
+    selectedChartMetric = metric;
+    document.querySelectorAll(".metric-btn").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.metric === metric);
+    });
+    renderProgressTab();
+  }
+
   function renderProgressTab() {
     const exId = document.getElementById("chartExerciseSelect").value;
-    const logs = state.logs.filter(l => l.exerciseId === exId);
+    const isAll = exId === "__ALL__";
+    const logs = isAll ? state.logs : state.logs.filter(l => l.exerciseId === exId);
 
-    // Pro Trainingstag das Höchstgewicht ermitteln
+    // Pro Trainingstag den gewaehlten Quantifizierungs-Wert berechnen
     const byDate = {};
     logs.forEach(l => {
-      const w = Number(l.weight);
-      if (!byDate[l.date] || w > byDate[l.date]) {
-        byDate[l.date] = w;
+      const w = Number(l.weight) || 0;
+      const r = Number(l.reps) || 0;
+
+      if (!byDate[l.date]) {
+        byDate[l.date] = { volume: 0, est1rm: 0, maxweight: 0 };
       }
+      byDate[l.date].volume += w * r;
+      byDate[l.date].est1rm = Math.max(byDate[l.date].est1rm, calcEstimated1RM(w, r));
+      byDate[l.date].maxweight = Math.max(byDate[l.date].maxweight, w);
     });
 
     const dates = Object.keys(byDate).sort();
-    const values = dates.map(d => byDate[d]);
+    const values = dates.map(d => Math.round(byDate[d][selectedChartMetric] * 10) / 10);
 
-    document.getElementById("statMaxWeight").textContent = values.length ? `${formatWeight(Math.max(...values))} kg` : "– kg";
-    document.getElementById("statLastMax").textContent = values.length ? `${formatWeight(values[values.length - 1])} kg` : "– kg";
+    const label1El = document.getElementById("statLabel1");
+    const label2El = document.getElementById("statLabel2");
+    if (selectedChartMetric === "volume") {
+      label1El.textContent = "Rekord-Volumen";
+      label2El.textContent = "Letztes Volumen";
+    } else if (selectedChartMetric === "est1rm") {
+      label1El.textContent = "Rekord-1RM";
+      label2El.textContent = "Letztes 1RM";
+    } else {
+      label1El.textContent = "Allzeit-Rekord";
+      label2El.textContent = "Letztes Max";
+    }
+
+    const fmt = selectedChartMetric === "volume" ? formatInt : formatWeight;
+    document.getElementById("statVal1").textContent = values.length ? `${fmt(Math.max(...values))} kg` : "–";
+    document.getElementById("statVal2").textContent = values.length ? `${fmt(values[values.length - 1])} kg` : "–";
     document.getElementById("statSessions").textContent = String(dates.length);
 
-    renderSVGChart(dates, values);
-    renderHistoryFeed();
+    renderSVGChart(dates, values, fmt);
+    renderHistoryFeed(isAll ? null : exId);
   }
 
-  function renderSVGChart(dates, values) {
+  function renderSVGChart(dates, values, valueFormatter) {
     const container = document.getElementById("chartContainer");
     if (dates.length === 0) {
       container.innerHTML = `<p class="muted-text">Noch keine Trainingsdaten für ein Diagramm vorhanden.</p>`;
       return;
     }
 
-    const w = 340;
-    const h = 175;
-    const padL = 38;
-    const padR = 16;
-    const padT = 22;
+    const w = 350;
+    const h = 190;
+    const padL = 46;
+    const padR = 18;
+    const padT = 24;
     const padB = 28;
 
     const minVal = Math.min(...values);
     const maxVal = Math.max(...values);
-    const range = maxVal - minVal || 10;
+    const range = maxVal - minVal || Math.max(10, maxVal * 0.2);
     const yMin = Math.max(0, minVal - range * 0.15);
     const yMax = maxVal + range * 0.15;
 
     const plotW = w - padL - padR;
     const plotH = h - padT - padB;
+    const bottomY = padT + plotH;
 
     const points = values.map((val, idx) => {
       const x = dates.length === 1 ? padL + plotW / 2 : padL + (idx / (dates.length - 1)) * plotW;
@@ -511,12 +766,15 @@ const App = (() => {
     });
 
     const polylinePoints = points.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+    const areaPoints = points.length > 1
+      ? `${points[0].x.toFixed(1)},${bottomY} ${polylinePoints} ${points[points.length - 1].x.toFixed(1)},${bottomY}`
+      : "";
 
     const circlesAndLabels = points.map((p, i) => {
-      const showLabel = points.length <= 8 || i === 0 || i === points.length - 1 || i % Math.ceil(points.length / 5) === 0;
+      const showLabel = points.length <= 7 || i === 0 || i === points.length - 1 || i % Math.ceil(points.length / 4) === 0;
       return `
         <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="4.5" fill="#22c55e" stroke="#0f1115" stroke-width="1.5" />
-        ${showLabel ? `<text x="${p.x.toFixed(1)}" y="${(p.y - 8).toFixed(1)}" fill="#f1f5f9" font-size="10" font-weight="bold" text-anchor="middle">${formatWeight(p.val)}</text>` : ""}
+        ${showLabel ? `<text x="${p.x.toFixed(1)}" y="${(p.y - 9).toFixed(1)}" fill="#f1f5f9" font-size="10" font-weight="bold" text-anchor="middle">${valueFormatter(p.val)}</text>` : ""}
       `;
     }).join("");
 
@@ -524,11 +782,18 @@ const App = (() => {
     const lastDate = formatDateDE(dates[dates.length - 1]).slice(0, 5);
 
     container.innerHTML = `
-      <svg viewBox="0 0 ${w} ${h}" width="100%" height="180">
+      <svg viewBox="0 0 ${w} ${h}" width="100%" height="190">
+        <defs>
+          <linearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#22c55e" stop-opacity="0.28" />
+            <stop offset="100%" stop-color="#22c55e" stop-opacity="0.0" />
+          </linearGradient>
+        </defs>
         <line x1="${padL}" y1="${padT}" x2="${w - padR}" y2="${padT}" stroke="#2e3543" stroke-dasharray="3,3" />
-        <line x1="${padL}" y1="${padT + plotH}" x2="${w - padR}" y2="${padT + plotH}" stroke="#2e3543" />
-        <text x="${padL - 6}" y="${padT + 4}" fill="#94a3b8" font-size="10" text-anchor="end">${formatWeight(maxVal)}</text>
-        <text x="${padL - 6}" y="${padT + plotH}" fill="#94a3b8" font-size="10" text-anchor="end">${formatWeight(minVal)}</text>
+        <line x1="${padL}" y1="${bottomY}" x2="${w - padR}" y2="${bottomY}" stroke="#2e3543" />
+        <text x="${padL - 6}" y="${padT + 4}" fill="#94a3b8" font-size="10" text-anchor="end">${valueFormatter(maxVal)}</text>
+        <text x="${padL - 6}" y="${bottomY}" fill="#94a3b8" font-size="10" text-anchor="end">${valueFormatter(minVal)}</text>
+        ${points.length > 1 ? `<polygon fill="url(#areaGrad)" points="${areaPoints}" />` : ""}
         ${points.length > 1 ? `<polyline fill="none" stroke="#22c55e" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="${polylinePoints}" />` : ""}
         ${circlesAndLabels}
         <text x="${padL}" y="${h - 6}" fill="#94a3b8" font-size="10" text-anchor="start">${firstDate}</text>
@@ -537,18 +802,21 @@ const App = (() => {
     `;
   }
 
-  function renderHistoryFeed() {
+  function renderHistoryFeed(filterExerciseId) {
     const feedEl = document.getElementById("historyFeed");
-    if (state.logs.length === 0) {
+    const relevantLogs = filterExerciseId
+      ? state.logs.filter(l => l.exerciseId === filterExerciseId)
+      : state.logs;
+
+    if (relevantLogs.length === 0) {
       feedEl.innerHTML = `<p class="muted-text">Noch keine Sätze gespeichert.</p>`;
       return;
     }
 
-    // Gruppieren nach Datum + Übung (neueste zuerst)
     const groups = [];
     const map = new Map();
 
-    [...state.logs]
+    [...relevantLogs]
       .sort((a, b) => b.timestamp - a.timestamp)
       .forEach(log => {
         const key = `${log.date}_${log.exerciseId}`;
@@ -566,13 +834,13 @@ const App = (() => {
       });
 
     feedEl.innerHTML = groups.slice(0, 20).map(g => {
-      const maxW = Math.max(...g.sets.map(s => Number(s.weight)));
+      const totalVol = g.sets.reduce((acc, s) => acc + Number(s.weight) * Number(s.reps), 0);
       const setsStr = g.sets.map(s => `${formatWeight(s.weight)} kg × ${s.reps}`).join("  |  ");
       return `
         <div class="history-item">
           <div class="history-item-head">
             <span>${escapeHTML(g.exerciseName)}</span>
-            <span class="muted-text">${formatDateDE(g.date)} (Max: ${formatWeight(maxW)} kg)</span>
+            <span class="muted-text">${formatDateDE(g.date)} (${formatInt(totalVol)} kg)</span>
           </div>
           <div class="history-item-sets">${setsStr}</div>
         </div>
@@ -620,7 +888,7 @@ const App = (() => {
       if (remainingSeconds <= 0) {
         stopTimer();
         if (navigator.vibrate) navigator.vibrate([250, 100, 250]);
-        document.getElementById("headerTimerText").textContent = "Pause fertig!";
+        document.getElementById("headerTimerText").textContent = "Fertig";
         setTimeout(() => {
           document.getElementById("headerTimerText").textContent = "Pause";
         }, 3000);
@@ -653,28 +921,113 @@ const App = (() => {
   }
 
   // ==========================================================================
-  // GITHUB SYNC & JSON BACKUP
+  // GITHUB SYNC, PIN-GENERATOR & PIN-FREISCHALTUNG
   // ==========================================================================
-  async function saveAndSyncGitHub() {
-    const owner = document.getElementById("ghOwner").value;
-    const repo = document.getElementById("ghRepo").value;
-    const token = document.getElementById("ghToken").value;
+  async function generateEncryptedConfigAndSync() {
+    const owner = document.getElementById("ghOwner").value.trim();
+    const repo = document.getElementById("ghRepo").value.trim();
+    const token = document.getElementById("ghToken").value.trim();
+    const pin = document.getElementById("ghPinSetup").value.trim();
     const fb = document.getElementById("ghFeedbackBox");
 
-    DB.saveGitHubConfig({ owner, repo, token });
-    fb.textContent = "Verbinde mit GitHub...";
+    if (!owner || !repo || !token) {
+      fb.textContent = "Bitte Benutzername, Repository und Token ausfüllen.";
+      return;
+    }
+    if (pin.length < 4) {
+      fb.textContent = "Bitte eine mindestens 4-stellige Wunsch-PIN eingeben.";
+      return;
+    }
 
-    const res = await DB.pushToGitHub();
-    fb.textContent = res.ok ? `✅ ${res.message}` : `❌ ${res.message}`;
+    try {
+      fb.textContent = "Erzeuge verschlüsselten Code und synchronisiere...";
+      const encrypted = await DB.encryptConfigWithPin({ owner, repo, token, path: "gym-data.json" }, pin);
+
+      const codeLine = `const ENCRYPTED_GITHUB_CONFIG = "${encrypted}";`;
+      document.getElementById("generatedCodeOutput").value = codeLine;
+      document.getElementById("generatedCodeBox").classList.remove("hidden");
+
+      DB.saveGitHubConfig({ owner, repo, token, path: "gym-data.json" });
+      updatePinLockUI();
+
+      const res = await DB.pushToGitHub();
+      fb.textContent = res.ok
+        ? `Verbunden (${res.message}) – jetzt den Code oben kopieren und in db.js auf GitHub einfügen.`
+        : res.message;
+    } catch (err) {
+      fb.textContent = err.message;
+    }
+  }
+
+  async function copyGeneratedCode() {
+    const textarea = document.getElementById("generatedCodeOutput");
+    const fb = document.getElementById("ghFeedbackBox");
+    try {
+      await navigator.clipboard.writeText(textarea.value);
+      fb.textContent = "Code kopiert! Jetzt auf GitHub in db.js Zeile 6 ersetzen.";
+    } catch {
+      textarea.select();
+      document.execCommand("copy");
+      fb.textContent = "Code markiert/kopiert! Jetzt auf GitHub in db.js Zeile 6 ersetzen.";
+    }
+  }
+
+  function openPinModal() {
+    document.getElementById("pinUnlockInput").value = "";
+    document.getElementById("pinModalError").textContent = "";
+    document.getElementById("pinModal").classList.remove("hidden");
+    setTimeout(() => document.getElementById("pinUnlockInput").focus(), 50);
+  }
+
+  function closePinModal() {
+    document.getElementById("pinModal").classList.add("hidden");
+  }
+
+  async function submitPinUnlock() {
+    const pin = document.getElementById("pinUnlockInput").value;
+    const errEl = document.getElementById("pinModalError");
+    errEl.textContent = "Prüfe PIN...";
+
+    const res = await DB.unlockWithPin(pin);
+    if (!res.ok) {
+      errEl.textContent = res.message;
+      return;
+    }
+
+    closePinModal();
+    updatePinLockUI();
+    state = DB.loadData();
+
+    const ghCfg = DB.getGitHubConfig();
+    document.getElementById("ghOwner").value = ghCfg.owner || "";
+    document.getElementById("ghRepo").value = ghCfg.repo || "";
+    document.getElementById("ghToken").value = ghCfg.token || "";
+
+    populateExerciseDropdowns();
+    renderWorkoutExerciseView();
+    renderExerciseCatalog();
+  }
+
+  function lockSession() {
+    DB.lockGitHubSession();
+    updatePinLockUI();
+    document.getElementById("ghFeedbackBox").textContent = "Zugang auf diesem Gerät gesperrt.";
+    if (DB.hasEmbeddedConfig()) {
+      openPinModal();
+    }
   }
 
   async function restoreFromGitHub() {
     const fb = document.getElementById("ghFeedbackBox");
-    if (!confirm("Möchtest du die aktuellen Daten auf diesem Handy mit dem Stand von GitHub überschreiben?")) return;
+    if (DB.needsPinUnlock()) {
+      openPinModal();
+      return;
+    }
+    if (!confirm("Aktuelle Daten auf diesem Gerät mit dem Stand von GitHub überschreiben?")) return;
 
     fb.textContent = "Lade Daten von GitHub...";
     const res = await DB.pullFromGitHub();
-    fb.textContent = res.ok ? `✅ ${res.message}` : `❌ ${res.message}`;
+    fb.textContent = res.message;
 
     if (res.ok) {
       state = DB.loadData();
@@ -709,7 +1062,7 @@ const App = (() => {
         populateExerciseDropdowns();
         renderWorkoutExerciseView();
         renderExerciseCatalog();
-        alert("Backup erfolgreich geladen!");
+        alert("Backup erfolgreich geladen.");
       } catch (err) {
         alert("Fehler beim Laden der Datei: " + err.message);
       }
@@ -729,9 +1082,17 @@ const App = (() => {
 
   return {
     switchTab,
+    handleStatusBadgeClick,
+    selectExerciseFromSummary,
+    applyLastSet,
     adjustWeight,
     adjustReps,
     logSet,
+    openEditSetModal,
+    closeEditSetModal,
+    adjustEditWeight,
+    adjustEditReps,
+    saveEditedSet,
     deleteLogEntry,
     openAddExerciseModal,
     closeAddExerciseModal,
@@ -740,11 +1101,17 @@ const App = (() => {
     restoreDefaultExercises,
     setCategoryFilter,
     renderExerciseCatalog,
+    setChartMetric,
     setDefaultRest,
     toggleTimerModal,
     addRestSeconds,
     stopTimer,
-    saveAndSyncGitHub,
+    generateEncryptedConfigAndSync,
+    copyGeneratedCode,
+    openPinModal,
+    closePinModal,
+    submitPinUnlock,
+    lockSession,
     restoreFromGitHub,
     exportJSON,
     importJSON

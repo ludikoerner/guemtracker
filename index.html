@@ -19,35 +19,56 @@
     <div class="header-top">
       <div>
         <h1>GymLog</h1>
-        <div id="syncStatusBadge" class="sync-badge status-local" onclick="App.switchTab('settings')">
+        <div id="syncStatusBadge" class="sync-badge status-local" onclick="App.handleStatusBadgeClick()">
           <span class="status-dot"></span>
           <span id="syncStatusText">Lokal gespeichert</span>
         </div>
       </div>
       <button id="timerToggleBtn" class="timer-pill" onclick="App.toggleTimerModal()" title="Pausentimer">
-        ⏱️ <span id="headerTimerText">Pause</span>
+        <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="13" r="8"></circle>
+          <path d="M12 9v4l2.5 1.5"></path>
+          <path d="M9 2h6"></path>
+          <path d="M12 2v3"></path>
+        </svg>
+        <span id="headerTimerText">Pause</span>
       </button>
     </div>
   </header>
+
+  <!-- PIN-Banner falls Datenbank im Code hinterlegt, aber auf diesem Geraet noch gesperrt ist -->
+  <div id="pinLockedBanner" class="pin-banner hidden" onclick="App.openPinModal()">
+    <div class="pin-banner-left">
+      <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+        <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+      </svg>
+      <span>Cloud-Speicher gesperrt – PIN eingeben</span>
+    </div>
+    <span class="pin-banner-cta">Entsperren</span>
+  </div>
 
   <!-- Hauptbereich -->
   <main class="app-main">
     <!-- ==================== TAB 1: TRAINING ==================== -->
     <section id="tab-workout" class="tab-view active">
-      <!-- Übungsauswahl + Plus-Button -->
+      <!-- Uebungsauswahl + Plus-Button -->
       <div class="card">
         <label class="field-label" for="exerciseSelect">Übung auswählen</label>
         <div class="exercise-picker-row">
           <select id="exerciseSelect" class="select-input"></select>
           <button type="button" class="btn-icon-add" onclick="App.openAddExerciseModal()" title="Neue Übung hinzufügen" aria-label="Neue Übung hinzufügen">
-            +
+            <svg class="icon-svg-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+              <line x1="12" y1="5" x2="12" y2="19"></line>
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
           </button>
         </div>
 
-        <!-- Empfohlenes Gewicht Banner (Höchstgewicht aus letztem Training) -->
+        <!-- Empfohlenes Gewicht Banner (Hoechstgewicht aus letztem Training) -->
         <div id="weightRecommendationBox" class="recommendation-box">
           <div class="rec-header">
-            <span class="rec-tag">🎯 Empfohlenes Gewicht</span>
+            <span class="rec-tag">ZIELGEWICHT</span>
             <span id="prBadge" class="pr-badge">PR: –</span>
           </div>
           <div class="rec-main">
@@ -56,15 +77,15 @@
           <p id="recSubtext" class="rec-subtext">Noch kein Eintrag für diese Übung vorhanden.</p>
         </div>
 
-        <!-- Gerätenotiz pro Übung -->
+        <!-- Geraetenotiz pro Uebung -->
         <div class="note-box">
-          <label class="field-label-sm" for="exerciseNoteInput">📝 Notiz zur Übung (Sitzhöhe, Griff, etc.)</label>
+          <label class="field-label-sm" for="exerciseNoteInput">Notiz zur Übung (Sitzhöhe, Griff, Einstellung)</label>
           <input type="text" id="exerciseNoteInput" class="text-input-sm" placeholder="z. B. Sitz 4, mittlerer Griff..." />
         </div>
       </div>
 
-      <!-- Satz eingeben (nur Gewicht & Wiederholungen) -->
-      <div class="card">
+      <!-- Satz eingeben -->
+      <div id="setInputCard" class="card">
         <div class="card-title-row">
           <h2>Satz eintragen</h2>
           <span id="todayDateLabel" class="muted-text"></span>
@@ -97,11 +118,11 @@
         </div>
 
         <button type="button" class="btn-primary btn-log-set" onclick="App.logSet()">
-          ✓ Satz speichern
+          Satz speichern
         </button>
       </div>
 
-      <!-- Heutige Sätze für diese Übung -->
+      <!-- Heutige Saetze fuer diese Uebung -->
       <div class="card">
         <div class="card-title-row">
           <h2>Heute absolviert</h2>
@@ -110,30 +131,53 @@
         <div id="todaySetsList" class="sets-list"></div>
       </div>
 
-      <!-- Letzte Einheit zum Vergleich -->
+      <!-- Letzte Einheit zum Vergleich (Saetze antippbar) -->
       <div class="card">
         <div class="card-title-row">
           <h2>Letztes Training</h2>
           <span id="lastSessionDate" class="muted-text">–</span>
         </div>
+        <p class="muted-text mb-8">Satz antippen, um Gewicht und Wiederholungen zu übernehmen.</p>
         <div id="lastSessionSetsList" class="sets-list"></div>
+      </div>
+
+      <!-- Tagesuebersicht: Heutiges Gesamt-Workout -->
+      <div class="card">
+        <div class="card-title-row">
+          <h2>Heutiges Gesamt-Workout</h2>
+          <span id="todayTotalVolumeBadge" class="badge-accent">0 kg</span>
+        </div>
+        <div id="todayWorkoutSummaryList" class="sets-list"></div>
       </div>
     </section>
 
     <!-- ==================== TAB 2: VERLAUF & DIAGRAMME ==================== -->
     <section id="tab-progress" class="tab-view">
       <div class="card">
-        <label class="field-label" for="chartExerciseSelect">Kraftverlauf anzeigen für</label>
+        <label class="field-label" for="chartExerciseSelect">Leistungsverlauf anzeigen für</label>
         <select id="chartExerciseSelect" class="select-input"></select>
+
+        <!-- Kennzahl-Umschalter -->
+        <div class="metric-switch" role="tablist">
+          <button type="button" class="metric-btn active" data-metric="volume" onclick="App.setChartMetric('volume')">
+            Gesamtvolumen
+          </button>
+          <button type="button" class="metric-btn" data-metric="est1rm" onclick="App.setChartMetric('est1rm')">
+            Geschätztes 1RM
+          </button>
+          <button type="button" class="metric-btn" data-metric="maxweight" onclick="App.setChartMetric('maxweight')">
+            Top-Gewicht
+          </button>
+        </div>
 
         <div class="stats-row">
           <div class="stat-box">
-            <span class="stat-label">Allzeit-Rekord</span>
-            <span id="statMaxWeight" class="stat-val">– kg</span>
+            <span id="statLabel1" class="stat-label">Rekord-Volumen</span>
+            <span id="statVal1" class="stat-val">–</span>
           </div>
           <div class="stat-box">
-            <span class="stat-label">Letztes Max</span>
-            <span id="statLastMax" class="stat-val">– kg</span>
+            <span id="statLabel2" class="stat-label">Letztes Training</span>
+            <span id="statVal2" class="stat-val">–</span>
           </div>
           <div class="stat-box">
             <span class="stat-label">Einheiten</span>
@@ -151,15 +195,15 @@
       </div>
     </section>
 
-    <!-- ==================== TAB 3: ÜBUNGEN & CLOUD-SPEICHER ==================== -->
+    <!-- ==================== TAB 3: UEBUNGEN & CLOUD-SPEICHER ==================== -->
     <section id="tab-settings" class="tab-view">
-      <!-- Übungskatalog verwalten -->
+      <!-- Uebungskatalog verwalten -->
       <div class="card">
         <div class="card-title-row">
           <h2>Übungskatalog</h2>
           <button type="button" class="btn-small-primary" onclick="App.openAddExerciseModal()">+ Neu</button>
         </div>
-        <p class="muted-text mb-10">Hier kannst du eigene Übungen anlegen oder nicht benötigte Übungen löschen.</p>
+        <p class="muted-text mb-10">Eigene Übungen anlegen oder nicht benötigte Übungen entfernen.</p>
 
         <input type="text" id="exerciseSearchInput" class="text-input mb-10" placeholder="Übung suchen..." oninput="App.renderExerciseCatalog()" />
 
@@ -185,11 +229,14 @@
         </div>
       </div>
 
-      <!-- Kostenloser GitHub Cloud-Speicher -->
+      <!-- GitHub Cloud-Speicher + PIN-Generator -->
       <div class="card">
-        <h2>☁️ GitHub Cloud-Speicher (kostenlos)</h2>
+        <div class="card-title-row">
+          <h2>GitHub Cloud-Speicher & PIN</h2>
+          <span id="embeddedStatusPill" class="badge-count">Nicht im Code</span>
+        </div>
         <p class="muted-text mb-10">
-          Deine Daten liegen sicher offline auf dem Handy und werden automatisch in dein privates GitHub-Repository synchronisiert.
+          Verschlüssele deine Zugangsdaten mit einer 4-stelligen PIN, um sie fest in <code>db.js</code> auf GitHub zu hinterlegen. Danach reicht auf jedem Gerät deine PIN.
         </p>
 
         <div class="form-group">
@@ -207,20 +254,42 @@
           <input type="password" id="ghToken" class="text-input" placeholder="github_pat_..." />
         </div>
 
-        <button type="button" class="btn-primary mb-8" onclick="App.saveAndSyncGitHub()">
-          Speichern & jetzt mit GitHub synchronisieren
+        <div class="form-group">
+          <label class="field-label-sm" for="ghPinSetup">4-stellige Wunsch-PIN (für Verschlüsselung)</label>
+          <input type="tel" inputmode="numeric" maxlength="8" id="ghPinSetup" class="text-input" placeholder="z. B. 4829" />
+        </div>
+
+        <button type="button" class="btn-primary mb-8" onclick="App.generateEncryptedConfigAndSync()">
+          PIN-Code für db.js erzeugen & synchronisieren
         </button>
 
-        <button type="button" class="btn-secondary mb-8" onclick="App.restoreFromGitHub()">
-          ⬇️ Daten von GitHub auf dieses Handy laden
-        </button>
+        <!-- Ausgabebox fuer den verschlueselten Code -->
+        <div id="generatedCodeBox" class="code-export-box hidden">
+          <p class="field-label-sm">Diesen Code kopieren und in <strong>db.js</strong> (Zeile 6) einfügen:</p>
+          <textarea id="generatedCodeOutput" class="code-textarea" rows="3" readonly></textarea>
+          <button type="button" class="btn-small-primary mt-8" onclick="App.copyGeneratedCode()">
+            Code in Zwischenablage kopieren
+          </button>
+        </div>
+
+        <div class="action-stack mt-12">
+          <button type="button" class="btn-secondary" onclick="App.restoreFromGitHub()">
+            Daten von GitHub auf dieses Gerät laden
+          </button>
+          <button type="button" class="btn-secondary" onclick="App.openPinModal()">
+            Mit PIN entsperren
+          </button>
+          <button type="button" class="btn-secondary btn-sm" onclick="App.lockSession()">
+            Zugang auf diesem Gerät sperren
+          </button>
+        </div>
 
         <div id="ghFeedbackBox" class="feedback-msg"></div>
       </div>
 
       <!-- Lokales Datei-Backup -->
       <div class="card">
-        <h2>💾 Manuelles Datei-Backup</h2>
+        <h2>Manuelles Datei-Backup</h2>
         <div class="backup-row">
           <button type="button" class="btn-secondary" onclick="App.exportJSON()">Backup exportieren</button>
           <label class="btn-secondary file-upload-label">
@@ -232,28 +301,46 @@
     </section>
   </main>
 
-  <!-- Untere Navigationsleiste (Daumen-Zone) -->
+  <!-- Untere Navigationsleiste -->
   <nav class="bottom-nav">
     <button type="button" class="nav-btn active" data-tab="workout" onclick="App.switchTab('workout')">
-      <span class="nav-icon">🏋️</span>
+      <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M6.5 6.5h11"></path>
+        <path d="M6.5 17.5h11"></path>
+        <path d="M4 9v6"></path>
+        <path d="M20 9v6"></path>
+        <path d="M7 5v14"></path>
+        <path d="M17 5v14"></path>
+      </svg>
       <span>Training</span>
     </button>
     <button type="button" class="nav-btn" data-tab="progress" onclick="App.switchTab('progress')">
-      <span class="nav-icon">📈</span>
+      <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="22 7 13.5 15.5 8.5 10.5 2 17"></polyline>
+        <polyline points="16 7 22 7 22 13"></polyline>
+      </svg>
       <span>Verlauf</span>
     </button>
     <button type="button" class="nav-btn" data-tab="settings" onclick="App.switchTab('settings')">
-      <span class="nav-icon">⚙️</span>
+      <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="3"></circle>
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+      </svg>
       <span>Übungen & Sync</span>
     </button>
   </nav>
 
-  <!-- Modal: Neue Übung hinzufügen -->
+  <!-- Modal 1: Neue Uebung hinzufuegen -->
   <div id="addExerciseModal" class="modal-backdrop hidden">
     <div class="modal-card">
       <div class="card-title-row">
         <h2>Neue Übung hinzufügen</h2>
-        <button type="button" class="btn-close" onclick="App.closeAddExerciseModal()">✕</button>
+        <button type="button" class="btn-close" onclick="App.closeAddExerciseModal()" aria-label="Schließen">
+          <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
       </div>
 
       <div class="form-group">
@@ -275,7 +362,75 @@
       </div>
 
       <button type="button" class="btn-primary" onclick="App.createNewExercise()">
-        + Übung anlegen & auswählen
+        Übung anlegen und auswählen
+      </button>
+    </div>
+  </div>
+
+  <!-- Modal 2: Gespeicherten Satz bearbeiten -->
+  <div id="editSetModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="card-title-row">
+        <h2>Satz bearbeiten</h2>
+        <button type="button" class="btn-close" onclick="App.closeEditSetModal()" aria-label="Schließen">
+          <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div class="input-grid">
+        <div class="stepper-group">
+          <label class="field-label" for="editWeightInput">Gewicht (kg)</label>
+          <input type="text" inputmode="decimal" id="editWeightInput" class="big-num-input" />
+          <div class="quick-btns">
+            <button type="button" class="btn-step" onclick="App.adjustEditWeight(-2.5)">-2,5</button>
+            <button type="button" class="btn-step" onclick="App.adjustEditWeight(-1.25)">-1,25</button>
+            <button type="button" class="btn-step" onclick="App.adjustEditWeight(1.25)">+1,25</button>
+            <button type="button" class="btn-step" onclick="App.adjustEditWeight(2.5)">+2,5</button>
+          </div>
+        </div>
+
+        <div class="stepper-group">
+          <label class="field-label" for="editRepsInput">Wiederholungen</label>
+          <input type="number" inputmode="numeric" id="editRepsInput" class="big-num-input" min="1" max="200" />
+          <div class="quick-btns">
+            <button type="button" class="btn-step" onclick="App.adjustEditReps(-2)">-2</button>
+            <button type="button" class="btn-step" onclick="App.adjustEditReps(-1)">-1</button>
+            <button type="button" class="btn-step" onclick="App.adjustEditReps(1)">+1</button>
+            <button type="button" class="btn-step" onclick="App.adjustEditReps(2)">+2</button>
+          </div>
+        </div>
+      </div>
+
+      <button type="button" class="btn-primary" onclick="App.saveEditedSet()">
+        Änderungen speichern
+      </button>
+    </div>
+  </div>
+
+  <!-- Modal 3: PIN-Freischaltung -->
+  <div id="pinModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="card-title-row">
+        <h2>Cloud-Speicher entsperren</h2>
+        <button type="button" class="btn-close" onclick="App.closePinModal()" aria-label="Schließen">
+          <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <p class="muted-text mb-10">
+        Gib deine 4-stellige PIN ein, um deine Trainingsdaten von GitHub zu entschlüsseln und zu synchronisieren.
+      </p>
+      <div class="form-group">
+        <input type="password" inputmode="numeric" maxlength="8" id="pinUnlockInput" class="big-num-input pin-input-field" placeholder="••••" />
+      </div>
+      <div id="pinModalError" class="error-text mb-10"></div>
+      <button type="button" class="btn-primary" onclick="App.submitPinUnlock()">
+        Entsperren & Daten laden
       </button>
     </div>
   </div>

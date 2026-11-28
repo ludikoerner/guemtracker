@@ -1,7 +1,7 @@
 // ============================================================================
-// exercises.js - Basis-Übungskatalog
-// Diese Übungen werden beim allerersten Start in deine Datenbank geladen.
-// Danach kannst du alle Übungen direkt in der App hinzufügen oder löschen!
+// exercises.js - Basis-Uebungskatalog
+// Diese Uebungen werden beim allerersten Start in deine Datenbank geladen.
+// Danach kannst du alle Uebungen direkt in der App hinzufuegen oder loeschen.
 // ============================================================================
 
 const DEFAULT_EXERCISES = [

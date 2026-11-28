@@ -1,10 +1,10 @@
-# GymLog Pro – Deine eigene Fitness-PWA
+# GymLog Pro - Deine eigene Fitness-PWA
 
-## Logischer Datei-Aufbau (für einfache Updates auf GitHub)
-- `index.html` – Aufbau der App (Tabs, Eingabefelder, Fenster)
-- `style.css` – Dunkles Gym-Design & große Buttons für Einhand-Bedienung
-- `exercises.js` – Basis-Übungskatalog beim allerersten Start
-- `db.js` – Offline-Speicher + automatische Synchronisation mit deinem privaten GitHub-Speicher
-- `app.js` – Trainingslogik (Höchstgewicht-Empfehlung, Pausentimer, Diagramme, `+` neue Übung & Löschen)
-- `manifest.json` & `icon-*.png` – Macht die Website auf Android zur installierbaren App
-- `sw.js` – Sorgt dafür, dass die App auch ohne Empfang im Fitnessstudio funktioniert
+## Datei-Aufbau fuer GitHub Updates
+- `index.html` - Grundgeruest, Eingabemasken und Modals (ohne Emojis, mit Vektor-Icons)
+- `style.css` - Dunkles Gym-Design fuer Einhand-Bedienung
+- `exercises.js` - Basis-Uebungskatalog
+- `db.js` - Offline-Speicher und AES-GCM PIN-geschuetzter GitHub-Sync
+- `app.js` - Trainingslogik, quantifizierte Diagramme, Satz-Bearbeitung und Tagesuebersicht
+- `manifest.json` & `icon-*.png` - PWA-Konfiguration und App-Icons
+- `sw.js` - Offline-Caching und Update-Verwaltung
