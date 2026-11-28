@@ -3,7 +3,7 @@
 // ============================================================================
 
 // HIER DEINEN VERSCHLUESSELTEN CODE AUS DER APP EINFUEGEN (zwischen die Anfuehrungszeichen):
-const ENCRYPTED_GITHUB_CONFIG = "";
+const ENCRYPTED_GITHUB_CONFIG = "eyJ2IjoxLCJzIjoiRFdkeWpvWFV2VWJwNnRtR3VSN2Z0dz09IiwiaXYiOiJXN09jRjJabC81RWZLWFVNIiwiY3QiOiJXRUw5Nndzb3BITkdiY0JhODB0R3YrYnhjNStNbWU0TkQvOGxGM1FreVFZazRxbXR2MnhPZStZYVc1Z3RUMDhTdEovNVBuMVdTdnhpRWlHenZzWE5ERnpBL0dKSzFqK0tEeEFHRGcvT3lzb0ZKWlhxSHRoTEFwd2Q1Sy9OMkE3RTI2Z0VvdkdXSnF5cmxMMmozRDdSUVVocGpPMEZjUHJJR2xpZ2EraU56K2xFdkQ2bXlndFlPN2hsM0FmZDRXOWdYVjRjL0VsdUFnMFJmcXhqd1dERnd3NFZCRWt6Q2Jjd2pSdGRneEZFMWMvZ0JNQzlMSVIwOEFIZSJ9";
 
 const DB = (() => {
   const STORAGE_KEY = "gym_tracker_data_v1";
