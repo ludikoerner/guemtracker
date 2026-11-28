@@ -103,11 +103,6 @@ const App = (() => {
       if (e.key === "Enter") submitPinUnlock();
     });
 
-    // GitHub-Formular vorausfuellen falls Daten im lokalen Speicher liegen
-    const ghCfg = DB.getGitHubConfig();
-    document.getElementById("ghOwner").value = ghCfg.owner || "";
-    document.getElementById("ghRepo").value = ghCfg.repo || "";
-    document.getElementById("ghToken").value = ghCfg.token || "";
 
     updateRestPresetUI();
     populateExerciseDropdowns();
@@ -121,28 +116,24 @@ const App = (() => {
 
   function updatePinLockUI() {
     const banner = document.getElementById("pinLockedBanner");
-    const embeddedPill = document.getElementById("embeddedStatusPill");
-
     if (DB.needsPinUnlock()) {
       banner.classList.remove("hidden");
     } else {
       banner.classList.add("hidden");
     }
-
-    if (embeddedPill) {
-      if (DB.hasEmbeddedConfig()) {
-        embeddedPill.textContent = "Im Code verankert";
-        embeddedPill.className = "badge-accent";
-      } else {
-        embeddedPill.textContent = "Nicht im Code";
-        embeddedPill.className = "badge-count";
-      }
-    }
   }
 
-  function handleStatusBadgeClick() {
+  async function handleStatusBadgeClick() {
     if (DB.needsPinUnlock()) {
       openPinModal();
+    } else if (DB.isGitHubConfigured()) {
+      const res = await DB.pullFromGitHub();
+      if (res.ok) {
+        state = DB.loadData();
+        populateExerciseDropdowns();
+        renderWorkoutExerciseView();
+        renderExerciseCatalog();
+      }
     } else {
       switchTab("settings");
     }
@@ -921,57 +912,8 @@ const App = (() => {
   }
 
   // ==========================================================================
-  // GITHUB SYNC, PIN-GENERATOR & PIN-FREISCHALTUNG
+  // PIN-FREISCHALTUNG FÜR GITHUB-CLOUD-SYNC
   // ==========================================================================
-  async function generateEncryptedConfigAndSync() {
-    const owner = document.getElementById("ghOwner").value.trim();
-    const repo = document.getElementById("ghRepo").value.trim();
-    const token = document.getElementById("ghToken").value.trim();
-    const pin = document.getElementById("ghPinSetup").value.trim();
-    const fb = document.getElementById("ghFeedbackBox");
-
-    if (!owner || !repo || !token) {
-      fb.textContent = "Bitte Benutzername, Repository und Token ausfüllen.";
-      return;
-    }
-    if (pin.length < 4) {
-      fb.textContent = "Bitte eine mindestens 4-stellige Wunsch-PIN eingeben.";
-      return;
-    }
-
-    try {
-      fb.textContent = "Erzeuge verschlüsselten Code und synchronisiere...";
-      const encrypted = await DB.encryptConfigWithPin({ owner, repo, token, path: "gym-data.json" }, pin);
-
-      const codeLine = `const ENCRYPTED_GITHUB_CONFIG = "${encrypted}";`;
-      document.getElementById("generatedCodeOutput").value = codeLine;
-      document.getElementById("generatedCodeBox").classList.remove("hidden");
-
-      DB.saveGitHubConfig({ owner, repo, token, path: "gym-data.json" });
-      updatePinLockUI();
-
-      const res = await DB.pushToGitHub();
-      fb.textContent = res.ok
-        ? `Verbunden (${res.message}) – jetzt den Code oben kopieren und in db.js auf GitHub einfügen.`
-        : res.message;
-    } catch (err) {
-      fb.textContent = err.message;
-    }
-  }
-
-  async function copyGeneratedCode() {
-    const textarea = document.getElementById("generatedCodeOutput");
-    const fb = document.getElementById("ghFeedbackBox");
-    try {
-      await navigator.clipboard.writeText(textarea.value);
-      fb.textContent = "Code kopiert! Jetzt auf GitHub in db.js Zeile 6 ersetzen.";
-    } catch {
-      textarea.select();
-      document.execCommand("copy");
-      fb.textContent = "Code markiert/kopiert! Jetzt auf GitHub in db.js Zeile 6 ersetzen.";
-    }
-  }
-
   function openPinModal() {
     document.getElementById("pinUnlockInput").value = "";
     document.getElementById("pinModalError").textContent = "";
@@ -998,43 +940,9 @@ const App = (() => {
     updatePinLockUI();
     state = DB.loadData();
 
-    const ghCfg = DB.getGitHubConfig();
-    document.getElementById("ghOwner").value = ghCfg.owner || "";
-    document.getElementById("ghRepo").value = ghCfg.repo || "";
-    document.getElementById("ghToken").value = ghCfg.token || "";
-
     populateExerciseDropdowns();
     renderWorkoutExerciseView();
     renderExerciseCatalog();
-  }
-
-  function lockSession() {
-    DB.lockGitHubSession();
-    updatePinLockUI();
-    document.getElementById("ghFeedbackBox").textContent = "Zugang auf diesem Gerät gesperrt.";
-    if (DB.hasEmbeddedConfig()) {
-      openPinModal();
-    }
-  }
-
-  async function restoreFromGitHub() {
-    const fb = document.getElementById("ghFeedbackBox");
-    if (DB.needsPinUnlock()) {
-      openPinModal();
-      return;
-    }
-    if (!confirm("Aktuelle Daten auf diesem Gerät mit dem Stand von GitHub überschreiben?")) return;
-
-    fb.textContent = "Lade Daten von GitHub...";
-    const res = await DB.pullFromGitHub();
-    fb.textContent = res.message;
-
-    if (res.ok) {
-      state = DB.loadData();
-      populateExerciseDropdowns();
-      renderWorkoutExerciseView();
-      renderExerciseCatalog();
-    }
   }
 
   function exportJSON() {
@@ -1106,13 +1014,9 @@ const App = (() => {
     toggleTimerModal,
     addRestSeconds,
     stopTimer,
-    generateEncryptedConfigAndSync,
-    copyGeneratedCode,
     openPinModal,
     closePinModal,
     submitPinUnlock,
-    lockSession,
-    restoreFromGitHub,
     exportJSON,
     importJSON
   };

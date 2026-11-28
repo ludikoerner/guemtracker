@@ -229,64 +229,6 @@
         </div>
       </div>
 
-      <!-- GitHub Cloud-Speicher + PIN-Generator -->
-      <div class="card">
-        <div class="card-title-row">
-          <h2>GitHub Cloud-Speicher & PIN</h2>
-          <span id="embeddedStatusPill" class="badge-count">Nicht im Code</span>
-        </div>
-        <p class="muted-text mb-10">
-          Verschlüssele deine Zugangsdaten mit einer 4-stelligen PIN, um sie fest in <code>db.js</code> auf GitHub zu hinterlegen. Danach reicht auf jedem Gerät deine PIN.
-        </p>
-
-        <div class="form-group">
-          <label class="field-label-sm" for="ghOwner">GitHub Benutzername</label>
-          <input type="text" id="ghOwner" class="text-input" placeholder="z. B. maxmustermann" />
-        </div>
-
-        <div class="form-group">
-          <label class="field-label-sm" for="ghRepo">Privates Daten-Repository</label>
-          <input type="text" id="ghRepo" class="text-input" placeholder="z. B. gym-daten" />
-        </div>
-
-        <div class="form-group">
-          <label class="field-label-sm" for="ghToken">GitHub Personal Access Token</label>
-          <input type="password" id="ghToken" class="text-input" placeholder="github_pat_..." />
-        </div>
-
-        <div class="form-group">
-          <label class="field-label-sm" for="ghPinSetup">4-stellige Wunsch-PIN (für Verschlüsselung)</label>
-          <input type="tel" inputmode="numeric" maxlength="8" id="ghPinSetup" class="text-input" placeholder="z. B. 4829" />
-        </div>
-
-        <button type="button" class="btn-primary mb-8" onclick="App.generateEncryptedConfigAndSync()">
-          PIN-Code für db.js erzeugen & synchronisieren
-        </button>
-
-        <!-- Ausgabebox fuer den verschlueselten Code -->
-        <div id="generatedCodeBox" class="code-export-box hidden">
-          <p class="field-label-sm">Diesen Code kopieren und in <strong>db.js</strong> (Zeile 6) einfügen:</p>
-          <textarea id="generatedCodeOutput" class="code-textarea" rows="3" readonly></textarea>
-          <button type="button" class="btn-small-primary mt-8" onclick="App.copyGeneratedCode()">
-            Code in Zwischenablage kopieren
-          </button>
-        </div>
-
-        <div class="action-stack mt-12">
-          <button type="button" class="btn-secondary" onclick="App.restoreFromGitHub()">
-            Daten von GitHub auf dieses Gerät laden
-          </button>
-          <button type="button" class="btn-secondary" onclick="App.openPinModal()">
-            Mit PIN entsperren
-          </button>
-          <button type="button" class="btn-secondary btn-sm" onclick="App.lockSession()">
-            Zugang auf diesem Gerät sperren
-          </button>
-        </div>
-
-        <div id="ghFeedbackBox" class="feedback-msg"></div>
-      </div>
-
       <!-- Lokales Datei-Backup -->
       <div class="card">
         <h2>Manuelles Datei-Backup</h2>
@@ -326,7 +268,7 @@
         <circle cx="12" cy="12" r="3"></circle>
         <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
       </svg>
-      <span>Übungen & Sync</span>
+      <span>Übungen</span>
     </button>
   </nav>
 

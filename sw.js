@@ -2,7 +2,7 @@
 // sw.js - Service Worker fuer Offline-Nutzung im Gym & schnelle GitHub-Updates
 // ============================================================================
 
-const CACHE_NAME = "gymlog-cache-v2";
+const CACHE_NAME = "gymlog-cache-v3";
 const APP_ASSETS = [
   "./",
   "./index.html",

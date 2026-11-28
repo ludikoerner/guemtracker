@@ -420,12 +420,6 @@ body {
   font-size: 0.85rem;
 }
 
-.action-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
 /* Badges & Satz-Listen */
 .badge-count {
   background: var(--bg-input);
@@ -786,13 +780,6 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-}
-
-.feedback-msg {
-  font-size: 0.85rem;
-  margin-top: 10px;
-  color: var(--accent);
-  font-weight: 600;
 }
 
 /* Untere Navigation */
